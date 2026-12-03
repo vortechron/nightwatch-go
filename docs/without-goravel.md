@@ -6,7 +6,7 @@ The root package `nightwatch` does not import Goravel. Any Go program can send N
 
 ## Wiring the client
 
-`nightwatch.NewFromEnv` reads the `NIGHTWATCH_*` variables from the process environment. `Start` launches the sender. Register `SpanExporter` and `LogExporter` with your OpenTelemetry providers, and set the tracer provider globally, because the helpers use `otel.GetTracerProvider()`:
+`nightwatch.NewFromEnv` reads the `NIGHTWATCH_*` variables from the process environment. `Start` launches the sender. Register `SpanExporter` and the log exporter of package `otellogs` with your OpenTelemetry providers, and set the tracer provider globally, because the helpers use `otel.GetTracerProvider()`:
 
 ```go
 client := nightwatch.NewFromEnv()
@@ -14,7 +14,7 @@ client.Start()
 
 tp := sdktrace.NewTracerProvider(sdktrace.WithBatcher(client.SpanExporter()))
 otel.SetTracerProvider(tp)
-lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewBatchProcessor(client.LogExporter())))
+lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewBatchProcessor(otellogs.NewExporter(client.Translator()))))
 
 defer func() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -35,6 +35,21 @@ cfg.IgnorePaths = append(cfg.IgnorePaths, "/build/**", "/favicon.ico")
 
 return nightwatch.New(cfg)
 ```
+
+Package `github.com/vortechron/nightwatch-go/otellogs` is the only package that imports the OpenTelemetry log API. It needs `go.opentelemetry.io/otel/log` v0.20. A program on a newer log API (v1.47 removed `log.Value`) leaves it out and hands log lines to `client.AddLogs` as `nightwatch.LogRecord` values:
+
+```go
+client.AddLogs([]nightwatch.LogRecord{{
+	Time:       time.Now(),
+	TraceID:    span.SpanContext().TraceID(),
+	SpanID:     span.SpanContext().SpanID(),
+	Level:      "warning",
+	Message:    "disk almost full",
+	Attributes: map[string]any{"disk": "/data", "free_mb": int64(120)},
+}})
+```
+
+`Level` is a PSR-3 level (`nightwatch.PSRLevel` maps an OpenTelemetry severity). An attribute value is a `bool`, an `int64`, a `float64`, a `string`, a `[]any` or a `map[string]any` of those.
 
 A request record needs a server span with the standard `http.request.method` attribute, plus `http.route`, `url.path` and `http.response.status_code`. A query record needs a client span with `db.query.text`.
 

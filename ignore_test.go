@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
-	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -122,7 +121,7 @@ func TestTranslator_IgnoredExecutionProducesNothing(t *testing.T) {
 	h.request(context.Background(), 200, func(ctx context.Context, span trace.Span) {
 		span.SetAttributes(attribute.Bool(AttrIgnore, true))
 		h.query(ctx, "select 1")
-		h.log(ctx, otellog.SeverityError, "noise")
+		h.log(ctx, "error", "noise")
 		ReportError(ctx, errTest("boom"))
 	})
 	if records := h.sink.all(); len(records) != 0 {

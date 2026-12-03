@@ -15,6 +15,7 @@ import (
 	"github.com/goravel/framework/contracts/foundation"
 
 	nightwatch "github.com/vortechron/nightwatch-go"
+	"github.com/vortechron/nightwatch-go/otellogs"
 )
 
 // BindingClient is the service container key of the Nightwatch client. The
@@ -58,7 +59,7 @@ func TraceExporter(client *nightwatch.Client) func(context.Context) (sdktrace.Sp
 // LogExporter is the factory for the "via" key of a custom log exporter.
 func LogExporter(client *nightwatch.Client) func(context.Context) (sdklog.Exporter, error) {
 	return func(context.Context) (sdklog.Exporter, error) {
-		return client.LogExporter(), nil
+		return otellogs.NewExporter(client.Translator()), nil
 	}
 }
 

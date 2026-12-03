@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
-	otellog "go.opentelemetry.io/otel/log"
-	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -28,7 +26,7 @@ func TestGrace_LateLogAndSpanJoinTheExecutionCounters(t *testing.T) {
 		t.Fatal("a finished root must wait out its grace period")
 	}
 	late.End()
-	h.log(ctx, otellog.SeverityInfo, "after the root")
+	h.log(ctx, "info", "after the root")
 
 	now = now.Add(1100 * time.Millisecond)
 	h.tr.Sweep()
@@ -54,7 +52,7 @@ func TestGrace_ChildAfterGraceIsSentAloneAndCounted(t *testing.T) {
 	now = now.Add(2 * time.Second)
 	h.tr.Sweep()
 	late.End()
-	h.log(ctx, otellog.SeverityInfo, "much later")
+	h.log(ctx, "info", "much later")
 
 	if len(h.sink.ofType("query")) != 1 || len(h.sink.ofType("log")) != 1 {
 		t.Fatalf("late children are still sent: %v", h.sink.all())
@@ -75,12 +73,12 @@ func TestSampling_LateLogsAndOrphansRespectTheDecision(t *testing.T) {
 	ctx, root := h.tracer.Start(context.Background(), "r", trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(attribute.String("http.request.method", "GET")))
 	root.End()
-	h.log(ctx, otellog.SeverityError, "late log of a dropped trace")
+	h.log(ctx, "error", "late log of a dropped trace")
 
 	octx, orphanRoot := h.tracer.Start(context.Background(), "o", trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(attribute.String("http.request.method", "GET")))
 	h.query(octx, "select 2")
-	h.log(octx, otellog.SeverityError, "orphan log")
+	h.log(octx, "error", "orphan log")
 	h.tr.Drain()
 	orphanRoot.End()
 
@@ -146,9 +144,9 @@ func TestCaps_SpansPerTraceAreBoundedButRootsAlwaysArrive(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		h.query(ctx, "select 1")
 	}
-	h.log(ctx, otellog.SeverityInfo, "a")
-	h.log(ctx, otellog.SeverityInfo, "b")
-	h.log(ctx, otellog.SeverityInfo, "c")
+	h.log(ctx, "info", "a")
+	h.log(ctx, "info", "b")
+	h.log(ctx, "info", "c")
 	root.End()
 
 	if len(h.sink.ofType("request")) != 1 {
@@ -175,14 +173,10 @@ func TestCaps_OwnersAreBounded(t *testing.T) {
 	}
 }
 
-func TestLogTime_FallsBackToObservedThenNow(t *testing.T) {
+func TestLogTime_ZeroMeansNow(t *testing.T) {
 	h := newHarness(t, nil)
 	observed := time.Now().Add(-time.Hour)
-	var r1, r2 sdklog.Record
-	r1.SetObservedTimestamp(observed)
-	r1.SetBody(otellog.StringValue("observed"))
-	r2.SetBody(otellog.StringValue("none"))
-	h.tr.AddLogs([]sdklog.Record{r1, r2})
+	h.tr.AddLogs([]LogRecord{{Time: observed, Level: "info", Message: "observed"}, {Level: "info", Message: "none"}})
 	logs := h.sink.ofType("log")
 	if len(logs) != 2 {
 		t.Fatal("two logs")
@@ -284,14 +278,10 @@ func itoa(i int) string {
 func TestExporters_HonourContextAndShutdown(t *testing.T) {
 	h := newHarness(t, func(c *Config) { c.RootGrace = time.Hour })
 	spans := h.tr.SpanExporter()
-	logs := h.tr.LogExporter()
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := spans.ExportSpans(cancelled, nil); err == nil {
-		t.Fatal("cancelled context must be an error")
-	}
-	if err := logs.Export(cancelled, nil); err == nil {
 		t.Fatal("cancelled context must be an error")
 	}
 
@@ -299,23 +289,15 @@ func TestExporters_HonourContextAndShutdown(t *testing.T) {
 	if len(h.sink.all()) != 0 {
 		t.Fatal("held")
 	}
-	if err := logs.ForceFlush(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	h.tr.FlushPending()
 	if len(h.sink.ofType("request")) != 1 {
-		t.Fatal("log exporter ForceFlush must send finished executions")
+		t.Fatal("FlushPending must send finished executions")
 	}
 
-	if err := logs.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
 	if err := spans.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if err := spans.ExportSpans(context.Background(), nil); err == nil {
-		t.Fatal("exporting after shutdown must fail")
-	}
-	if err := logs.Export(context.Background(), nil); err == nil {
 		t.Fatal("exporting after shutdown must fail")
 	}
 }

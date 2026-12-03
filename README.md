@@ -221,6 +221,17 @@ a trailing job argument that the wrapped job removes before your `Handle` runs.
 
 ## Changelog
 
+### Unreleased
+
+- Changed (breaking for custom wiring): the root package no longer imports the OpenTelemetry log API. `Client.LogExporter()`
+  and `Translator.LogExporter()` are gone; use `otellogs.NewExporter(client.Translator())` from the new package
+  `github.com/vortechron/nightwatch-go/otellogs`. `Translator.AddLogs` now takes `[]nightwatch.LogRecord` in place of
+  `[]sdklog.Record`. Goravel apps that use `nwgoravel` need no change: `nwgoravel.LogExporter` and `ConfigureTelemetry`
+  are the same. Why: Laravel Go needs `go.opentelemetry.io/otel/log` v1.47, which removed `log.Value`, so the root
+  package could not build next to it.
+- Added: `nightwatch.LogRecord`, `nightwatch.PSRLevel` and `Client.AddLogs`, to send log lines without the OpenTelemetry
+  log API.
+
 ### v0.3.0
 
 - Added: Laravel's filter and redaction callbacks (`RejectQueries` ... `RejectQueuedJobs`, `RedactRequests` ...

@@ -11,6 +11,7 @@ linters:
   enable:
     - bodyclose
     - contextcheck
+    - depguard
     - dupl
     - errcheck
     - errorlint
@@ -30,6 +31,32 @@ linters:
     - unparam
     - unused
   settings:
+    depguard:
+      rules:
+        core-no-otel-log-no-framework:
+          files:
+            - "!**/goravel/**"
+            - "!**/otellogs/**"
+            - "!**/laravelgo/**"
+          deny:
+            - pkg: go.opentelemetry.io/otel/log
+              desc: the OpenTelemetry log API differs between Goravel (v0.20) and Laravel Go (v1.47), use nightwatch.LogRecord and keep the API in package otellogs
+            - pkg: go.opentelemetry.io/otel/sdk/log
+              desc: the OpenTelemetry log API differs between Goravel (v0.20) and Laravel Go (v1.47), use nightwatch.LogRecord and keep the API in package otellogs
+            - pkg: github.com/goravel
+              desc: the core is framework free, put Goravel code in package goravel
+            - pkg: go.laravel.com
+              desc: the core is framework free, put Laravel Go code in the laravelgo module
+        laravelgo-no-goravel:
+          files:
+            - "**/laravelgo/**"
+          deny:
+            - pkg: github.com/goravel
+              desc: Laravel Go and Goravel cannot build in one module, keep Goravel out of laravelgo
+            - pkg: github.com/vortechron/nightwatch-go/goravel
+              desc: package goravel imports Goravel, which cannot build next to Laravel Go
+            - pkg: github.com/vortechron/nightwatch-go/otellogs
+              desc: package otellogs needs the OpenTelemetry log API v0.20, Laravel Go has v1.47
     gocyclo:
       min-complexity: 10
     gocognit:

@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
-	otellog "go.opentelemetry.io/otel/log"
-	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
@@ -49,7 +47,6 @@ type harness struct {
 	tr     *Translator
 	sink   *captureSink
 	tracer trace.Tracer
-	logger otellog.Logger
 	tp     *sdktrace.TracerProvider
 }
 
@@ -72,10 +69,9 @@ func newHarness(t *testing.T, mutate func(*Config)) *harness {
 	sink := &captureSink{}
 	tr := NewTranslator(cfg, sink)
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(tr.SpanExporter()))
-	lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(tr.LogExporter())))
-	t.Cleanup(func() { _ = tp.Shutdown(context.Background()); _ = lp.Shutdown(context.Background()) })
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 
-	return &harness{tr: tr, sink: sink, tracer: tp.Tracer("test"), logger: lp.Logger("test"), tp: tp}
+	return &harness{tr: tr, sink: sink, tracer: tp.Tracer("test"), tp: tp}
 }
 
 func (h *harness) request(ctx context.Context, status int64, fn func(ctx context.Context, span trace.Span)) {
@@ -104,12 +100,9 @@ func (h *harness) query(ctx context.Context, sql string) {
 	span.End()
 }
 
-func (h *harness) log(ctx context.Context, level otellog.Severity, text string) {
-	var record otellog.Record
-	record.SetTimestamp(time.Now())
-	record.SetSeverity(level)
-	record.SetBody(otellog.StringValue(text))
-	h.logger.Emit(ctx, record)
+func (h *harness) log(ctx context.Context, level, text string) {
+	sc := trace.SpanContextFromContext(ctx)
+	h.tr.AddLogs([]LogRecord{{Time: time.Now(), TraceID: sc.TraceID(), SpanID: sc.SpanID(), Level: level, Message: text}})
 }
 
 func mustValidate(t *testing.T, records []Record) {
@@ -128,7 +121,7 @@ func TestTranslator_RequestWithChildren(t *testing.T) {
 
 	h.request(context.Background(), 500, func(ctx context.Context, span trace.Span) {
 		h.query(ctx, "select * from tasks where id = ?")
-		h.log(ctx, otellog.SeverityInfo, "task loaded")
+		h.log(ctx, "info", "task loaded")
 		span.AddEvent("exception", trace.WithAttributes(
 			attribute.String("exception.type", "*errors.errorString"),
 			attribute.String("exception.message", "task 7 not found"),

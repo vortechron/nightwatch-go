@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	otellog "go.opentelemetry.io/otel/log"
-	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
@@ -181,90 +179,5 @@ func exceptionFromEvent(at time.Time, attrs attrSet) exceptionInfo {
 		frames:   ParseStack(attrs.str(attrExceptionStack)),
 		handled:  attrs.bool(AttrExceptionHandled),
 		reported: attrs.bool(AttrExceptionReported),
-	}
-}
-
-// logRecord turns an OpenTelemetry log record into a Nightwatch log record.
-func (t *Translator) logRecord(entry sdklog.Record, x execInfo) Record {
-	record := t.childHead(RecordLog, t.logTime(entry), "", x)
-	delete(record, "_group")
-
-	record["level"] = psrLevel(entry)
-	record["message"] = Text(SanitizeUTF8(entry.Body().String()))
-	record["context"] = jsonString(t.logContext(entry))
-	record["extra"] = "{}"
-
-	return record
-}
-
-// logTime is the time of the log line. Some emitters only set the observed
-// time; if both are missing the time of arrival is used, never a zero time.
-func (t *Translator) logTime(entry sdklog.Record) time.Time {
-	if at := entry.Timestamp(); !at.IsZero() {
-		return at
-	}
-
-	if at := entry.ObservedTimestamp(); !at.IsZero() {
-		return at
-	}
-
-	return t.now()
-}
-
-func logValue(value otellog.Value) any {
-	switch value.Kind() {
-	case otellog.KindBool:
-		return value.AsBool()
-	case otellog.KindFloat64:
-		return value.AsFloat64()
-	case otellog.KindInt64:
-		return value.AsInt64()
-	case otellog.KindSlice:
-		items := value.AsSlice()
-		out := make([]any, 0, len(items))
-		for _, item := range items {
-			out = append(out, logValue(item))
-		}
-
-		return out
-	case otellog.KindMap:
-		out := map[string]any{}
-		for _, kv := range value.AsMap() {
-			out[kv.Key] = logValue(kv.Value)
-		}
-
-		return out
-	case otellog.KindEmpty:
-		return ""
-	default:
-		return value.String()
-	}
-}
-
-// psrLevel returns the PSR-3 level of a log record.
-func psrLevel(entry sdklog.Record) string {
-	if text := strings.ToLower(entry.SeverityText()); text != "" {
-		for _, level := range logLevels {
-			if text == level {
-				return text
-			}
-		}
-	}
-
-	severity := entry.Severity()
-
-	switch {
-	case severity >= otellog.SeverityFatal4:
-		return "emergency"
-	case severity >= otellog.SeverityFatal:
-		return "critical"
-	case severity >= otellog.SeverityError:
-		return "error"
-	case severity >= otellog.SeverityWarn:
-		return "warning"
-	case severity >= otellog.SeverityInfo:
-		return "info"
-	default:
-		return "debug"
 	}
 }

@@ -1,11 +1,6 @@
 package nightwatch
 
-import (
-	"strings"
-
-	otellog "go.opentelemetry.io/otel/log"
-	sdklog "go.opentelemetry.io/otel/sdk/log"
-)
+import "strings"
 
 // A log record sends the attributes the application put on the log line, and
 // nothing else. The client never reads context.Context values, and it never
@@ -27,16 +22,14 @@ var dropLogKeys = []string{"request", "response", "user", "owner", "trace", "hea
 var secretKeyParts = []string{keyPassword, "passwd", "secret", "token", "authorization", "cookie", "apikey", "api_key", "credential", "session"}
 
 // logContext builds the JSON object of the "context" column.
-func (t *Translator) logContext(entry sdklog.Record) map[string]any {
+func (t *Translator) logContext(entry LogRecord) map[string]any {
 	context := map[string]any{}
 
-	entry.WalkAttributes(func(kv otellog.KeyValue) bool {
-		if !matches(kv.Key, dropLogKeys) {
-			context[kv.Key] = t.safeLogValue(kv.Key, kv.Value, 0)
+	for key, value := range entry.Attributes {
+		if !matches(key, dropLogKeys) {
+			context[key] = t.safeLogValue(key, value, 0)
 		}
-
-		return true
-	})
+	}
 
 	if len(jsonString(context)) > maxLogContextBytes {
 		return map[string]any{"_truncated": true}
@@ -57,7 +50,7 @@ func (t *Translator) secretKey(key string) bool {
 	return matches(key, t.cfg.RedactPayloadFields) || matches(key, t.cfg.RedactHeaders) || matches(key, t.cfg.RedactQuery)
 }
 
-func (t *Translator) safeLogValue(key string, value otellog.Value, depth int) any {
+func (t *Translator) safeLogValue(key string, value any, depth int) any {
 	if t.secretKey(key) {
 		return redactedValue
 	}
@@ -66,36 +59,39 @@ func (t *Translator) safeLogValue(key string, value otellog.Value, depth int) an
 		return truncatedMark
 	}
 
-	switch value.Kind() {
-	case otellog.KindMap:
+	switch typed := value.(type) {
+	case map[string]any:
 		out := map[string]any{}
 
-		for _, kv := range value.AsMap() {
-			if !matches(kv.Key, dropLogKeys) {
-				out[kv.Key] = t.safeLogValue(kv.Key, kv.Value, depth+1)
+		for name, member := range typed {
+			if !matches(name, dropLogKeys) {
+				out[name] = t.safeLogValue(name, member, depth+1)
 			}
 		}
 
 		return out
-	case otellog.KindSlice:
-		items := value.AsSlice()
-		out := make([]any, 0, len(items))
+	case []any:
+		out := make([]any, 0, len(typed))
 
-		for _, item := range items {
+		for _, item := range typed {
 			out = append(out, t.safeLogValue("", item, depth+1))
 		}
 
 		return out
+	case string:
+		return cutLogValue(typed)
+	case bool, int64, float64:
+		return typed
 	default:
-		return cutLogValue(logValue(value))
+		return ""
 	}
 }
 
 // cutLogValue shortens long strings so one log line cannot carry a document.
-func cutLogValue(value any) any {
-	if text, ok := value.(string); ok && len(text) > maxLogValueBytes {
+func cutLogValue(text string) string {
+	if len(text) > maxLogValueBytes {
 		return text[:maxLogValueBytes] + "…"
 	}
 
-	return value
+	return text
 }

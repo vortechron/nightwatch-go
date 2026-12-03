@@ -14,12 +14,14 @@ go run ./cmd/omni-capture -addr 127.0.0.1:2601 -dir ./capture
 go run ./cmd/nwdiff -golden <laravel dir> -go <go dir>
 ```
 
-Go 1.26, toolchain go1.27.4 (`GOTOOLCHAIN=auto`). Pin OpenTelemetry to the versions Goravel uses (otel 1.44, log 0.20).
+Go 1.26, toolchain go1.27.4 (`GOTOOLCHAIN=auto`). Pin OpenTelemetry to the versions Goravel uses (otel 1.44, log 0.20). The `laravelgo` module has its own `go.mod` (Go 1.27, otel log 1.47).
 
 ## Layout
 
 - Root package `nightwatch`: config, hash and `_group` helpers, translator (spans and logs to records), sender,
-  instrumentation helpers. It must not import Goravel.
+  instrumentation helpers. It must not import Goravel, Laravel Go, or the OpenTelemetry log API
+  (`go.opentelemetry.io/otel/log`, `.../sdk/log`): log lines reach it as `nightwatch.LogRecord`. `depguard` enforces it.
+- `otellogs/`: turns OpenTelemetry log records (log API v0.20) into `LogRecord`s. Only Goravel apps import it.
 - `goravel/`: the Goravel adapter (provider, middleware, wrappers).
 - `internal/omnirules`: port of Omni's ingest decoder plus storage rules. `internal/capture`, `internal/nwdiff`: tool logic.
 - `cmd/`: thin mains. `example/goravel`: separate Go module with the end to end test.

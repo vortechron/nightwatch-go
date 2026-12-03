@@ -7,7 +7,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -68,7 +67,7 @@ type Translator struct {
 
 type traceBuf struct {
 	spans map[trace.SpanID]sdktrace.ReadOnlySpan
-	logs  []sdklog.Record
+	logs  []LogRecord
 	since time.Time
 	// paused maps the id of a paused span that was left out as it arrived
 	// (dropPaused) to its Pause marker.
@@ -90,7 +89,7 @@ type pendingExec struct {
 	root    sdktrace.ReadOnlySpan
 	info    execInfo
 	members []sdktrace.ReadOnlySpan
-	logs    []sdklog.Record
+	logs    []LogRecord
 	request *preparedRequest
 	due     time.Time
 	// paused are the members under a Pause marker, which are not sent.
@@ -141,12 +140,12 @@ func (t *Translator) AddSpans(spans []sdktrace.ReadOnlySpan) {
 }
 
 // AddLogs accepts log records.
-func (t *Translator) AddLogs(records []sdklog.Record) {
+func (t *Translator) AddLogs(records []LogRecord) {
 	var items []work
 
 	t.mu.Lock()
 	for _, entry := range records {
-		items = append(items, t.addLog(entry.Clone())...)
+		items = append(items, t.addLog(entry)...)
 	}
 	t.mu.Unlock()
 
@@ -184,16 +183,16 @@ func (t *Translator) addSpan(span sdktrace.ReadOnlySpan, prepared *preparedReque
 	return append(evicted, t.finishRoot(sc.TraceID(), buf, span, kind, prepared)...)
 }
 
-func (t *Translator) addLog(entry sdklog.Record) []work {
-	if !entry.TraceID().IsValid() {
-		return []work{{kind: workStandaloneLog, logs: []sdklog.Record{entry}}}
+func (t *Translator) addLog(entry LogRecord) []work {
+	if !entry.TraceID.IsValid() {
+		return []work{{kind: workStandaloneLog, logs: []LogRecord{entry}}}
 	}
 
-	if owner, late := t.lateOwner(t.traces[entry.TraceID()], entry.SpanID()); late {
+	if owner, late := t.lateOwner(t.traces[entry.TraceID], entry.SpanID); late {
 		return t.lateLog(entry, owner)
 	}
 
-	buf, evicted := t.buffer(entry.TraceID())
+	buf, evicted := t.buffer(entry.TraceID)
 	if len(buf.logs) >= t.cfg.MaxSpansPerTrace {
 		t.spansDropped.Add(1)
 
@@ -353,7 +352,7 @@ func (t *Translator) trimOwners() {
 }
 
 // collect removes and returns the spans and logs owned by the root.
-func (t *Translator) collect(buf *traceBuf, rootID trace.SpanID) ([]sdktrace.ReadOnlySpan, []sdklog.Record) {
+func (t *Translator) collect(buf *traceBuf, rootID trace.SpanID) ([]sdktrace.ReadOnlySpan, []LogRecord) {
 	var members []sdktrace.ReadOnlySpan
 
 	for id, span := range buf.spans {
@@ -364,10 +363,10 @@ func (t *Translator) collect(buf *traceBuf, rootID trace.SpanID) ([]sdktrace.Rea
 
 	slices.SortFunc(members, func(a, b sdktrace.ReadOnlySpan) int { return a.StartTime().Compare(b.StartTime()) })
 
-	var logs, rest []sdklog.Record
+	var logs, rest []LogRecord
 
 	for _, entry := range buf.logs {
-		if _, owner, found := t.resolve(buf, entry.SpanID()); found && owner == rootID {
+		if _, owner, found := t.resolve(buf, entry.SpanID); found && owner == rootID {
 			logs = append(logs, entry)
 		} else {
 			rest = append(rest, entry)
@@ -436,7 +435,7 @@ func (t *Translator) lateSpan(traceID trace.TraceID, span sdktrace.ReadOnlySpan,
 	return []work{{kind: workLateSpan, spans: []sdktrace.ReadOnlySpan{span}, info: owner.info}}
 }
 
-func (t *Translator) lateLog(entry sdklog.Record, owner ownerRef) []work {
+func (t *Translator) lateLog(entry LogRecord, owner ownerRef) []work {
 	if exec, waiting := t.pending[owner.info.root]; waiting {
 		exec.logs = append(exec.logs, entry)
 
@@ -444,13 +443,13 @@ func (t *Translator) lateLog(entry sdklog.Record, owner ownerRef) []work {
 	}
 
 	t.lateChildren.Add(1)
-	t.forgetEmpty(entry.TraceID())
+	t.forgetEmpty(entry.TraceID)
 
 	if !owner.info.sampled {
 		return nil
 	}
 
-	return []work{{kind: workLateLog, logs: []sdklog.Record{entry}, info: owner.info}}
+	return []work{{kind: workLateLog, logs: []LogRecord{entry}, info: owner.info}}
 }
 
 func (t *Translator) forgetEmpty(id trace.TraceID) {

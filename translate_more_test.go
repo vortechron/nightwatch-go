@@ -7,7 +7,6 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -41,7 +40,7 @@ func TestTranslator_JobAttemptKeepsRequestTraceAndLinks(t *testing.T) {
 		attribute.String(AttrJobConnection, "redis"), attribute.String(AttrJobQueue, "default"),
 		attribute.Int64(AttrJobAttempt, 2))
 	h.query(wctx, "select 1")
-	h.log(wctx, otellog.SeverityWarn, "from job")
+	h.log(wctx, "warning", "from job")
 	attempt.End()
 
 	records := h.sink.all()
@@ -145,8 +144,8 @@ func TestTranslator_IgnoreFlagsKeepCountersHonest(t *testing.T) {
 	h := newHarness(t, func(c *Config) { c.IgnoreQueries = true; c.LogLevel = "error" })
 	h.request(context.Background(), 200, func(ctx context.Context, _ trace.Span) {
 		h.query(ctx, "select 1")
-		h.log(ctx, otellog.SeverityInfo, "quiet")
-		h.log(ctx, otellog.SeverityError, "loud")
+		h.log(ctx, "info", "quiet")
+		h.log(ctx, "error", "loud")
 	})
 	if len(h.sink.ofType("query")) != 0 || len(h.sink.ofType("log")) != 1 {
 		t.Fatalf("records: %v", h.sink.all())
@@ -223,7 +222,7 @@ func TestTranslator_SweepEmitsOrphans(t *testing.T) {
 	ctx, root := h.tracer.Start(context.Background(), "r", trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(attribute.String("http.request.method", "GET")))
 	h.query(ctx, "select 3")
-	h.log(ctx, otellog.SeverityInfo, "pending")
+	h.log(ctx, "info", "pending")
 	if len(h.sink.all()) != 0 {
 		t.Fatal("must hold until root ends")
 	}
@@ -242,7 +241,7 @@ func TestTranslator_SweepEmitsOrphans(t *testing.T) {
 
 func TestTranslator_StandaloneLogGetsOwnTrace(t *testing.T) {
 	h := newHarness(t, nil)
-	h.log(context.Background(), otellog.SeverityInfo, "boot")
+	h.log(context.Background(), "info", "boot")
 	logs := h.sink.ofType("log")
 	if len(logs) != 1 {
 		t.Fatal("standalone log missing")
