@@ -4,3 +4,8 @@
 # The busy-spin needs a full BatchProcessor export queue. Our log exporter only hands records
 # to the translator and returns at once, so the queue does not fill. Re-check on the next Goravel release.
 GO-2026-6615 otel sdk/log BatchProcessor busy-spin, our exporter never blocks
+# The fix is in OpenTelemetry v1.47, which also raises otel/log to v1.47. Goravel v1.18.0 compiles only against
+# otel/log v0.20, so this module cannot take it yet. The issue lets a value with U+FFFD runes pass
+# AttributeValueLengthLimit; this client sets no such limit and bounds its own values. The laravelgo module is on
+# v1.47 and is not affected. Re-check on the next Goravel release.
+GO-2026-6974 otel sdk AttributeValueLengthLimit bypass, fix needs otel/log v1.47 which Goravel cannot build with
