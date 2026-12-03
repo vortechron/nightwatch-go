@@ -10,6 +10,7 @@ golangci-lint run ./...                      # must report 0 issues
 go vet ./...
 go test -race -covermode=atomic -coverprofile=coverage.out ./... && sh scripts/coverage-gate.sh 80 coverage.out
 cd example/goravel && go test -run TestExample .     # end to end; needs Redis DB 15
+cd laravelgo && golangci-lint run ./... && go test -race ./... && bash ../scripts/vulncheck.sh laravelgo
 go run ./cmd/omni-capture -addr 127.0.0.1:2601 -dir ./capture
 go run ./cmd/nwdiff -golden <laravel dir> -go <go dir>
 ```
@@ -23,6 +24,8 @@ Go 1.26, toolchain go1.27.4 (`GOTOOLCHAIN=auto`). Pin OpenTelemetry to the versi
   (`go.opentelemetry.io/otel/log`, `.../sdk/log`): log lines reach it as `nightwatch.LogRecord`. `depguard` enforces it.
 - `otellogs/`: turns OpenTelemetry log records (log API v0.20) into `LogRecord`s. Only Goravel apps import it.
 - `goravel/`: the Goravel adapter (provider, middleware, wrappers).
+- `laravelgo/`: the Laravel Go adapter, a nested module (`replace` to the root). It may not import `goravel` or
+  `otellogs`. `go test ./...` and `golangci-lint` at the root skip it: run them inside `laravelgo/` too.
 - `internal/omnirules`: port of Omni's ingest decoder plus storage rules. `internal/capture`, `internal/nwdiff`: tool logic.
 - `cmd/`: thin mains. `example/goravel`: separate Go module with the end to end test.
 

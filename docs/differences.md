@@ -5,6 +5,8 @@
 - **Notifications are not recorded automatically.** nightwatch-go does not hook into a notification package, because it would have to depend on it. A package that sends notifications can call `nightwatch.StartNotification` around each delivery; until yours does, wrap your sends with it. See [Notifications](notifications).
 - **`Nightwatch::sampling()`** has no Go form: a context does not know the configured rate of its execution.
 
+- **Laravel Go applications** send fewer record types than Goravel ones: no `queued-job`, `mail`, `notification` or `log` yet. The full list is in [Laravel Go](laravel-go#what-is-not-sent-yet).
+
 ## Skip
 
 - The local agent (`php artisan nightwatch:agent`, `nightwatch:status`, `NIGHTWATCH_INGEST_URI`, `NIGHTWATCH_INGEST_TIMEOUT`, `NIGHTWATCH_INGEST_CONNECTION_TIMEOUT`, `NIGHTWATCH_INGEST_EVENT_BUFFER`, `NIGHTWATCH_AGENT_LOG_LEVEL`). A Go process can batch and send in the background itself, so there is no agent to run.
