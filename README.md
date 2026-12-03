@@ -2,7 +2,7 @@
 
 Docs: https://go.vortechron.com/nightwatch
 
-An OpenTelemetry based Nightwatch client for Go and Goravel. A Go app that uses it reports into
+An OpenTelemetry based Nightwatch client for Go, Goravel and Laravel Go. A Go app that uses it reports into
 [Omni](https://omni.vortechron.com) (a Nightwatch compatible receiver) with the same record shapes as
 `laravel/nightwatch` v1.30.3, so Omni's dashboards work unchanged.
 
@@ -21,8 +21,31 @@ OpenTelemetry spans + logs  ->  translator  ->  background sender  ->  POST /api
 go get github.com/vortechron/nightwatch-go@latest
 ```
 
-Needs Go 1.26. The core package `nightwatch` does not import Goravel. The subpackage
+Needs Go 1.26 (the `laravelgo` module needs Go 1.27). The core package `nightwatch` does not import Goravel. The subpackage
 `github.com/vortechron/nightwatch-go/goravel` does.
+
+## Laravel Go wiring
+
+A [Laravel Go](https://go.laravel.com) application (`go.laravel.com` v0.1.0, Go 1.27) uses the nested module
+`github.com/vortechron/nightwatch-go/laravelgo`. Laravel Go and Goravel cannot build in one module, so it has its own
+`go.mod`.
+
+```sh
+go get github.com/vortechron/nightwatch-go/laravelgo@latest
+```
+
+```go
+// main.go
+options := bootstrap.Options()
+nwlaravel.Install(&options) // adds the package and sets options.TracerProvider
+laravel.Run(options)
+```
+
+Set `NIGHTWATCH_TOKEN` and `NIGHTWATCH_BASE_URL` in the app's `.env`: the adapter reads its settings from the
+environment Laravel reads, when Laravel starts. Append `nwlaravel.Identify(...)` after `auth.Session` to send the
+signed-in user. It sends `request`, `query`, `outgoing-request`, `exception`, `user`, `command`, `job-attempt`,
+`scheduled-task` and `cache-event` records. It does not send `queued-job`, `mail`, `notification` or `log` yet.
+Details and every gap: [docs/laravel-go.md](docs/laravel-go.md).
 
 ## Goravel wiring
 
@@ -220,6 +243,22 @@ and scheduled tasks, and the attempt id for jobs. The trace travels into queued 
 a trailing job argument that the wrapped job removes before your `Handle` runs.
 
 ## Changelog
+
+### Unreleased
+
+- Changed (breaking for custom wiring): the root package no longer imports the OpenTelemetry log API. `Client.LogExporter()`
+  and `Translator.LogExporter()` are gone; use `otellogs.NewExporter(client.Translator())` from the new package
+  `github.com/vortechron/nightwatch-go/otellogs`. `Translator.AddLogs` now takes `[]nightwatch.LogRecord` in place of
+  `[]sdklog.Record`. Goravel apps that use `nwgoravel` need no change: `nwgoravel.LogExporter` and `ConfigureTelemetry`
+  are the same. Why: Laravel Go needs `go.opentelemetry.io/otel/log` v1.47, which removed `log.Value`, so the root
+  package could not build next to it.
+- Added: `nightwatch.LogRecord`, `nightwatch.PSRLevel` and `Client.AddLogs`, to send log lines without the OpenTelemetry
+  log API.
+- Added: the `laravelgo` module, an adapter for Laravel Go (`go.laravel.com` v0.1.0): `nwlaravel.Install` and
+  `nwlaravel.Identify`. See "Laravel Go wiring" and `docs/laravel-go.md` for what it sends and what it cannot send yet.
+- Added: `nightwatch.RecordExceptionWithStack`, to report an error with a stack the caller already has (a recovered
+  panic), or with none.
+- Upgrade note: `docs/upgrade.md`.
 
 ### v0.3.0
 

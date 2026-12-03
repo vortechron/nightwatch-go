@@ -94,10 +94,22 @@ func RecordExceptionOnSpan(span trace.Span, err error, handled bool) {
 		return
 	}
 
+	RecordExceptionWithStack(span, err, CaptureStack(0), handled)
+}
+
+// RecordExceptionWithStack adds an "exception" event with a stack the caller
+// already has, in the text format of runtime/debug.Stack: a recovered panic's
+// stack, for example. An empty stack sends the exception without a location;
+// Omni then shows the span name in its place.
+func RecordExceptionWithStack(span trace.Span, err error, stack string, handled bool) {
+	if err == nil || !span.IsRecording() {
+		return
+	}
+
 	span.AddEvent(eventException, trace.WithAttributes(
 		attribute.String(attrExceptionType, exceptionClass(err)),
 		attribute.String(attrExceptionMsg, err.Error()),
-		attribute.String(attrExceptionStack, CaptureStack(0)),
+		attribute.String(attrExceptionStack, stack),
 		attribute.Bool(AttrExceptionHandled, handled),
 		attribute.Bool(AttrExceptionReported, true),
 	))

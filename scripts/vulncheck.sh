@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs govulncheck and fails on a crash, a network failure, a format it does
 # not understand, or any vulnerability not listed in .govulncheck-allow.
-# Usage: scripts/vulncheck.sh
+# Usage: scripts/vulncheck.sh [module dir]   (default: the root module; "laravelgo" for the nested one)
 #
 # govulncheck exits 0 when clean, 3 when it found vulnerabilities, and another
 # number when it failed. Only 0 and a fully understood 3 can pass.
@@ -10,7 +10,7 @@ set -euo pipefail
 VERSION=v1.9.0
 root="$(cd "$(dirname "$0")/.." && pwd)"
 allowfile="${VULN_ALLOWLIST:-$root/.govulncheck-allow}"
-cd "$root"
+cd "$root/${1:-.}"
 
 tool="${GOVULNCHECK:-}"
 if [ -z "$tool" ]; then

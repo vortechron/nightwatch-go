@@ -3,7 +3,6 @@ package nightwatch
 import (
 	"slices"
 
-	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -25,7 +24,7 @@ type work struct {
 	exec    *pendingExec
 	traceID trace.TraceID
 	spans   []sdktrace.ReadOnlySpan
-	logs    []sdklog.Record
+	logs    []LogRecord
 	info    execInfo
 }
 
@@ -128,7 +127,7 @@ func (t *Translator) assemble(exec *pendingExec, x execInfo) []Record {
 // children builds the child records and counts them. Ignored types are
 // neither sent nor counted, so counters always match what Omni receives.
 func (t *Translator) children(
-	root sdktrace.ReadOnlySpan, x execInfo, members []sdktrace.ReadOnlySpan, logs []sdklog.Record, paused map[trace.SpanID]bool,
+	root sdktrace.ReadOnlySpan, x execInfo, members []sdktrace.ReadOnlySpan, logs []LogRecord, paused map[trace.SpanID]bool,
 ) ([]Record, counters) {
 	var tally counters
 	var records []Record
@@ -193,11 +192,11 @@ func (t *Translator) ignored(recordType string) bool {
 	}
 }
 
-func (t *Translator) logRecords(logs []sdklog.Record, x execInfo) []Record {
+func (t *Translator) logRecords(logs []LogRecord, x execInfo) []Record {
 	records := make([]Record, 0, len(logs))
 
 	for _, entry := range logs {
-		if t.cfg.LogAllowed(psrLevel(entry)) {
+		if t.cfg.LogAllowed(entry.Level) {
 			records = append(records, sanitize(t.logRecord(entry, x)))
 		}
 	}

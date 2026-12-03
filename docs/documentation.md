@@ -1,6 +1,8 @@
 - ## Getting Started
     - [Introduction](introduction)
     - [Installation](installation)
+    - [Laravel Go](laravel-go)
+    - [Upgrade Guide](upgrade)
 - ## The Basics
     - [Events and Executions](events)
     - [Filtering](filtering)

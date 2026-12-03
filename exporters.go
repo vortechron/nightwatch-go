@@ -6,7 +6,6 @@ import (
 	"errors"
 	"sync/atomic"
 
-	"go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -18,11 +17,6 @@ var ErrExporterShutdown = errors.New("nightwatch: exporter is shut down")
 // translator. Hand it to a TracerProvider (Goravel: a "custom" exporter).
 func (t *Translator) SpanExporter() sdktrace.SpanExporter {
 	return &spanExporter{t: t}
-}
-
-// LogExporter returns an OpenTelemetry log exporter that feeds the translator.
-func (t *Translator) LogExporter() log.Exporter {
-	return &logExporter{t: t}
 }
 
 type spanExporter struct {
@@ -43,37 +37,6 @@ func (e *spanExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnl
 func (e *spanExporter) Shutdown(ctx context.Context) error {
 	e.down.Store(true)
 	e.t.Drain()
-
-	return ctx.Err() //nolint:wrapcheck // plain context error
-}
-
-type logExporter struct {
-	t    *Translator
-	down atomic.Bool
-}
-
-func (e *logExporter) Export(ctx context.Context, records []log.Record) error {
-	if err := usable(ctx, &e.down); err != nil {
-		return err
-	}
-
-	e.t.AddLogs(records)
-
-	return nil
-}
-
-// Shutdown drains like the span exporter does.
-func (e *logExporter) Shutdown(ctx context.Context) error {
-	e.down.Store(true)
-	e.t.Drain()
-
-	return ctx.Err() //nolint:wrapcheck // plain context error
-}
-
-// ForceFlush sends the executions that wait out their grace period, so a
-// flush request moves finished work along.
-func (e *logExporter) ForceFlush(ctx context.Context) error {
-	e.t.FlushPending()
 
 	return ctx.Err() //nolint:wrapcheck // plain context error
 }

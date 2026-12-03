@@ -70,3 +70,7 @@ A handler that panics is ignored. A later call replaces the handler. The error n
 
 > [!WARNING]
 > This may write many lines when Nightwatch is not configured right and fails on every request.
+
+## Reporting with a stack you already have
+
+`nightwatch.RecordExceptionWithStack(span, err, stack, handled)` adds the exception with a stack in the text format of `runtime/debug.Stack`, such as the stack of a recovered panic. With an empty stack the exception is sent without a location, and Omni shows the span name in its place.

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
-	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -449,7 +448,7 @@ func TestHooks_ChildrenShowTheRedactedPathInTheirExecutionPreview(t *testing.T) 
 	now = now.Add(2 * time.Second)
 	h.tr.Sweep()
 	late.End()
-	h.log(lateCtx, otellog.SeverityInfo, "much later")
+	h.log(lateCtx, "info", "much later")
 
 	children := append(h.sink.ofType(RecordQuery), h.sink.ofType(RecordLog)...)
 	if len(children) != 3 {
@@ -473,7 +472,7 @@ func TestHooks_APanickingRequestRedactionDropsTheRequestAndItsChildren(t *testin
 
 	h.request(context.Background(), 200, func(ctx context.Context, _ trace.Span) {
 		h.query(ctx, "select 1")
-		h.log(ctx, otellog.SeverityInfo, "hi")
+		h.log(ctx, "info", "hi")
 	})
 
 	if records := h.sink.all(); len(records) != 0 {

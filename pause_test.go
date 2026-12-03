@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
-	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
@@ -25,7 +24,7 @@ func TestPause_NothingButLogsAndExceptionsIsRecordedUntilResume(t *testing.T) {
 		h.query(paused, "select 'paused'")
 		h.cacheEvent(paused, "k", CacheHit)
 		h.outgoing(paused, "https://api.example.com/x", "api.example.com")
-		h.log(paused, otellog.SeverityWarn, "logs are still kept, as in Laravel")
+		h.log(paused, "warning", "logs are still kept, as in Laravel")
 
 		resumed := Resume(paused)
 		if Paused(resumed) {
@@ -159,7 +158,7 @@ func TestPause_ManyIgnoreCallsDoNotPushOutRealRecords(t *testing.T) {
 			})
 		}
 		Ignore(ctx, func(ctx context.Context) {
-			h.log(ctx, otellog.SeverityWarn, "a log inside Ignore is still kept")
+			h.log(ctx, "warning", "a log inside Ignore is still kept")
 		})
 		h.query(ctx, "select 'kept'")
 	})
@@ -192,7 +191,7 @@ func TestPause_NestedWorkLogsExceptionsAndLateChildrenUnderIgnoreBehaveAsBefore(
 			_, late = h.tracer.Start(work, "SELECT", trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(
 				attribute.String("db.query.text", "select 'late and ignored'")))
 			span.End()
-			h.log(work, otellog.SeverityWarn, "logged under ignored work")
+			h.log(work, "warning", "logged under ignored work")
 			h.failedQuery(ctx, "ignored query failed")
 		})
 	})

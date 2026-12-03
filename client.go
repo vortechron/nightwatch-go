@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
@@ -107,8 +106,9 @@ func (c *Client) sweep() {
 // SpanExporter is the OpenTelemetry span exporter to register.
 func (c *Client) SpanExporter() sdktrace.SpanExporter { return c.translator.SpanExporter() }
 
-// LogExporter is the OpenTelemetry log exporter to register.
-func (c *Client) LogExporter() log.Exporter { return c.translator.LogExporter() }
+// AddLogs hands log lines to the translator. Package otellogs turns
+// OpenTelemetry log records into this form.
+func (c *Client) AddLogs(records []LogRecord) { c.translator.AddLogs(records) }
 
 // Translator exposes the translator, for tests and custom wiring.
 func (c *Client) Translator() *Translator { return c.translator }
