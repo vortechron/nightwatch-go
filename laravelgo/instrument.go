@@ -3,6 +3,7 @@ package laravelgo
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -16,10 +17,13 @@ import (
 )
 
 // instrument adds what Laravel's spans do not carry.
-func (n *Nightwatch) instrument(app *laravel.Registrar) {
+func (n *Nightwatch) instrument(app *laravel.Registrar, client *nightwatch.Client) {
 	app.Middleware(func(m *laravel.Middleware) { m.Global.Append(requests{n}) })
 	app.Errors(web.Errors{Report: report})
 	app.Listeners(laravel.ListenAtDispatch(markScheduledTask))
+	app.LogHandler(func(next slog.Handler) slog.Handler {
+		return slog.NewMultiHandler(next, newLogHandler(client))
+	})
 }
 
 // requests completes the request span Laravel started: the parts of a

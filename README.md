@@ -44,7 +44,7 @@ laravel.Run(options)
 Set `NIGHTWATCH_TOKEN` and `NIGHTWATCH_BASE_URL` in the app's `.env`: the adapter reads its settings from the
 environment Laravel reads, when Laravel starts. Append `nwlaravel.Identify(...)` after `auth.Session` to send the
 signed-in user. It sends `request`, `query`, `outgoing-request`, `exception`, `user`, `command`, `job-attempt`,
-`scheduled-task` and `cache-event` records. It does not send `queued-job`, `mail`, `notification` or `log` yet.
+`scheduled-task`, `cache-event`, `mail` and `log` records. It does not send `queued-job` or `notification` yet.
 Details and every gap: [docs/laravel-go.md](docs/laravel-go.md).
 
 ## Goravel wiring
@@ -243,6 +243,19 @@ and scheduled tasks, and the attempt id for jobs. The trace travels into queued 
 a trailing job argument that the wrapped job removes before your `Handle` runs.
 
 ## Changelog
+
+### laravelgo v0.5.0
+
+- Added: `log` records for Laravel Go. The adapter registers a `slog` handler with `app.LogHandler`, so every line the
+  application writes goes to Omni, linked to its request, command or job by the span in the line's context. Groups become
+  nested objects in `context`. The level is `NIGHTWATCH_LOG_LEVEL`, else the base level of `LOG_LEVEL` (a per-package
+  list such as `info,web=debug` gives `info`; `warn` is `warning`), else `info`. Two sources are left out: lines
+  nightwatch-go itself logs, and Laravel's own lines below `warning`, which Omni already has as records. Laravel's
+  warnings and errors, such as a failed job attempt, are kept.
+- Added: `mail` records for Laravel Go, from Laravel's `mail.render` and `mail.send` spans. `class` is the mailable's Go
+  type, `to` is the number of all recipients (To, CC and BCC), and `subject`, `cc`, `bcc` and `attachments` are empty
+  because Laravel never exports them. A queued email sent by a worker has no `class`, because its render ran in another
+  process.
 
 ### v0.4.0 (2026-12-03)
 

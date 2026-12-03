@@ -36,6 +36,7 @@ type Nightwatch struct {
 	configure []func(cfg *nightwatch.Config)
 	provider  *sdktrace.TracerProvider
 	client    atomic.Pointer[nightwatch.Client]
+	mails     mailables
 }
 
 // Install adds Nightwatch to the application's options: the package and the
@@ -74,7 +75,13 @@ func (n *Nightwatch) Register(app *laravel.Registrar) error {
 	env := app.Env()
 	hostname, _ := os.Hostname()
 
-	cfg := nightwatch.ConfigFromEnv(func(name string) string { return env.String(name, "") }, hostname)
+	getenv := func(name string) string { return env.String(name, "") }
+	cfg := nightwatch.ConfigFromEnv(getenv, hostname)
+
+	if getenv("NIGHTWATCH_LOG_LEVEL") == "" {
+		cfg.LogLevel = logLevel(getenv("LOG_LEVEL"))
+	}
+
 	for _, change := range n.configure {
 		change(&cfg)
 	}
@@ -84,7 +91,7 @@ func (n *Nightwatch) Register(app *laravel.Registrar) error {
 	n.client.Store(client)
 
 	if client.Enabled() {
-		n.instrument(app)
+		n.instrument(app, client)
 	}
 
 	return nil
@@ -158,7 +165,7 @@ type exporter struct{ n *Nightwatch }
 
 func (e exporter) ExportSpans(_ context.Context, spans []sdktrace.ReadOnlySpan) error {
 	if client := e.n.enabled(); client != nil {
-		client.Translator().AddSpans(describe(spans))
+		client.Translator().AddSpans(describe(spans, &e.n.mails))
 	}
 
 	return nil

@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +25,7 @@ import (
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/httpclient"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/mail"
 	"go.laravel.com/queue"
 	"go.laravel.com/routing"
 	"go.laravel.com/schedule"
@@ -59,6 +63,79 @@ func (j SendWelcome) Handle(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// Welcome is a mailable with two recipients.
+type Welcome struct{}
+
+func (Welcome) Build() mail.Message {
+	return mail.Message{
+		Subject: "Welcome aboard",
+		Text:    "Hello",
+		To:      []mail.Address{mail.Addr("ada@example.com")},
+		CC:      []mail.Address{mail.Addr("boss@example.com")},
+	}
+}
+
+// seenLine is a log line as the application's logger received it.
+type seenLine struct {
+	level    slog.Level
+	message  string
+	function string
+}
+
+// lineSpy sits outside every package's log handler, so it sees each line
+// Laravel and the application write, with the function that logged it.
+type lineSpy struct {
+	mu     sync.Mutex
+	lines  []seenLine
+	logger *slog.Logger
+}
+
+// wrap keeps the logger built on the handler, which Laravel sets as the
+// default logger only when it runs the application, not in a test.
+func (s *lineSpy) wrap(next slog.Handler, _ *config.Env) (slog.Handler, error) {
+	handler := spyHandler{next, s}
+	s.logger = slog.New(handler)
+
+	return handler, nil
+}
+
+func (s *lineSpy) from(prefix, message string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, line := range s.lines {
+		if line.message == message && strings.HasPrefix(line.function, prefix) {
+			return true
+		}
+	}
+
+	return false
+}
+
+type spyHandler struct {
+	slog.Handler
+
+	spy *lineSpy
+}
+
+func (h spyHandler) Handle(ctx context.Context, record slog.Record) error {
+	frame, _ := runtime.CallersFrames([]uintptr{record.PC}).Next()
+
+	h.spy.mu.Lock()
+	h.spy.lines = append(h.spy.lines, seenLine{record.Level, record.Message, frame.Function})
+	h.spy.mu.Unlock()
+
+	return h.Handler.Handle(ctx, record)
+}
+
+func (h spyHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return spyHandler{h.Handler.WithAttrs(attrs), h.spy}
+}
+
+func (h spyHandler) WithGroup(name string) slog.Handler {
+	return spyHandler{h.Handler.WithGroup(name), h.spy}
 }
 
 // ingest is a fake Omni that keeps every record it was sent.
@@ -198,6 +275,21 @@ func routes(route *routing.Router, _ *config.Config) {
 
 		return web.Text("js")
 	})
+	route.Get("/logged", func(r *web.Request) *web.Response {
+		slog.InfoContext(r, "order shipped", "order", 7, "ratio", 0.5, "paid", true,
+			slog.Group("customer", "id", 3, slog.Group("address", "city", "Kuala Lumpur")),
+			slog.Duration("took", 1500*time.Millisecond), "err", errors.New("card declined"), "huge", uint64(1<<63))
+		slog.DebugContext(r, "cart recalculated", "items", 2)
+
+		return web.Text("ok")
+	})
+	route.Get("/mail", func(r *web.Request) *web.Response {
+		if err := mail.Send(r, Welcome{}); err != nil {
+			return web.Fail(err)
+		}
+
+		return web.Text("sent")
+	})
 	route.Get("/cached", func(r *web.Request) *web.Response {
 		_, _, _ = cache.Get[string](r, "greeting")
 		_ = cache.Put(r, "greeting", "hello", time.Minute)
@@ -221,6 +313,7 @@ type app struct {
 	*laraveltest.Client
 	nw     *nwlaravel.Nightwatch
 	ingest *ingest
+	lines  *lineSpy
 }
 
 // newApp builds a Laravel Go application on a SQLite file with Nightwatch
@@ -235,10 +328,11 @@ func newApp(t *testing.T, env map[string]string) *app {
 func newAppWith(t *testing.T, env map[string]string, users web.Middleware, configure ...func(*nightwatch.Config)) *app {
 	t.Helper()
 
-	in := newIngest(t)
+	in, lines := newIngest(t), &lineSpy{}
 	dir := t.TempDir()
 	options := laravel.Options{
-		Routes: laravel.Routes{Web: routes},
+		LogHandler: lines.wrap,
+		Routes:     laravel.Routes{Web: routes},
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
 			m.Web.Append(auth.Session[User]{})
 			m.Web.Append(users)
@@ -273,7 +367,11 @@ func newAppWith(t *testing.T, env map[string]string, users web.Middleware, confi
 		t.Fatal(err)
 	}
 
-	a := &app{Client: client, nw: nw, ingest: in}
+	previous := slog.Default()
+	slog.SetDefault(lines.logger)
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	a := &app{Client: client, nw: nw, ingest: in, lines: lines}
 	a.sent(t)
 	in.mu.Lock()
 	in.records = nil

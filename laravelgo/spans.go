@@ -1,6 +1,8 @@
 package laravelgo
 
 import (
+	"sync"
+
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -18,16 +20,61 @@ type described struct {
 
 func (d described) Attributes() []attribute.KeyValue { return d.attributes }
 
+// maxMailables is how many rendered mailables the exporter remembers.
+const maxMailables = 1024
+
+// mailables remembers the mailable of each email between its mail.render span
+// and its mail.send span, because only the render span names the mailable.
+// The batch processor exports spans in the order they ended, and a render ends
+// before its send starts, so the name is in memory when the send arrives. A
+// render that is never sent (it failed, or a queue worker sends it later) is
+// dropped when newer ones push it out.
+type mailables struct {
+	mu    sync.Mutex
+	names map[string]string
+	ring  [maxMailables]string
+	next  int
+}
+
+func (m *mailables) remember(id, mailable string) {
+	if id == "" {
+		return
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.names == nil {
+		m.names = make(map[string]string)
+	}
+
+	delete(m.names, m.ring[m.next])
+	m.ring[m.next] = id
+	m.names[id] = mailable
+	m.next = (m.next + 1) % len(m.ring)
+}
+
+// take returns the mailable remembered for the email, and forgets it.
+func (m *mailables) take(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	mailable := m.names[id]
+	delete(m.names, id)
+
+	return mailable
+}
+
 // describe adds the attributes the translator reads to the spans whose kind
 // Laravel tells with OpenTelemetry's own names. A request, a query and an
 // outgoing request already carry what the translator reads.
-func describe(spans []sdktrace.ReadOnlySpan) []sdktrace.ReadOnlySpan {
+func describe(spans []sdktrace.ReadOnlySpan, mails *mailables) []sdktrace.ReadOnlySpan {
 	out := make([]sdktrace.ReadOnlySpan, len(spans))
 
 	for i, span := range spans {
 		out[i] = span
 
-		if extra := describeSpan(span); len(extra) > 0 {
+		if extra := describeSpan(span, mails); len(extra) > 0 {
 			out[i] = described{span, append(span.Attributes(), extra...)}
 		}
 	}
@@ -35,7 +82,7 @@ func describe(spans []sdktrace.ReadOnlySpan) []sdktrace.ReadOnlySpan {
 	return out
 }
 
-func describeSpan(span sdktrace.ReadOnlySpan) []attribute.KeyValue {
+func describeSpan(span sdktrace.ReadOnlySpan, mails *mailables) []attribute.KeyValue {
 	attrs := attribute.NewSet(span.Attributes()...)
 	text := func(key string) string {
 		value, _ := attrs.Value(attribute.Key(key))
@@ -62,6 +109,24 @@ func describeSpan(span sdktrace.ReadOnlySpan) []attribute.KeyValue {
 		}
 	case attrs.HasValue("cache.key"):
 		return cacheEvent(span, attrs, text)
+	case attrs.HasValue("mail.mailable"):
+		mails.remember(text("mail.message.id"), text("mail.mailable"))
+
+		return nil
+	case attrs.HasValue("mail.mailer") && span.SpanKind() == trace.SpanKindClient:
+		recipients, _ := attrs.Value("mail.recipients")
+
+		// Laravel keeps subjects and addresses out of its spans, so only the
+		// count of all recipients is known, and it goes in "to".
+		return []attribute.KeyValue{
+			attribute.String(nightwatch.AttrRecord, nightwatch.RecordMail),
+			attribute.String(nightwatch.AttrMailMailer, text("mail.mailer")),
+			attribute.String(nightwatch.AttrMailClass, mails.take(text("mail.message.id"))),
+			attribute.Int64(nightwatch.AttrMailTo, recipients.AsInt64()),
+			attribute.Int64(nightwatch.AttrMailCc, 0),
+			attribute.Int64(nightwatch.AttrMailBcc, 0),
+			attribute.Int64(nightwatch.AttrMailAttachments, 0),
+		}
 	case attrs.HasValue("db.query.text"):
 		// Laravel names no connection on a query span. The database system
 		// keeps queries on different databases apart in Omni.
