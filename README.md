@@ -244,7 +244,7 @@ a trailing job argument that the wrapped job removes before your `Handle` runs.
 
 ## Changelog
 
-### Unreleased
+### v0.4.0 (2026-12-03)
 
 - Changed (breaking for custom wiring): the root package no longer imports the OpenTelemetry log API. `Client.LogExporter()`
   and `Translator.LogExporter()` are gone; use `otellogs.NewExporter(client.Translator())` from the new package
