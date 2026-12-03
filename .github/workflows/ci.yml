@@ -38,3 +38,40 @@ jobs:
 
       - name: Build
         run: go build ./...
+
+  # The Laravel Go adapter is a module of its own: Laravel Go and Goravel need
+  # different versions of the OpenTelemetry log API and cannot build together.
+  laravelgo:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: laravelgo
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: laravelgo/go.mod
+          cache: true
+          cache-dependency-path: laravelgo/go.sum
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          working-directory: laravelgo
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
+
+      - name: Coverage gate
+        run: sh ../scripts/coverage-gate.sh 80 coverage.out
+
+      - name: Vulnerability check
+        run: bash ../scripts/vulncheck.sh laravelgo
+
+      - name: Build
+        run: go build ./...
