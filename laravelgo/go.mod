@@ -7,7 +7,7 @@ toolchain go1.27.4
 replace github.com/vortechron/nightwatch-go => ../
 
 require (
-	github.com/vortechron/nightwatch-go v0.0.0
+	github.com/vortechron/nightwatch-go v0.4.0
 	go.laravel.com v0.1.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
