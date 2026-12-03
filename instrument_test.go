@@ -199,3 +199,27 @@ func TestActive_RootsMarkTheirContext(t *testing.T) {
 		t.Fatal("task, attempt and marked contexts are active")
 	}
 }
+
+func TestRecordExceptionWithStack_UsesTheGivenStackOrNone(t *testing.T) {
+	h := newHarness(t, nil)
+	stack := "goroutine 1 [running]:\nmain.charge(...)\n\t/srv/app/billing/charge.go:42 +0x1d\n"
+
+	h.request(context.Background(), 500, func(_ context.Context, span trace.Span) {
+		RecordExceptionWithStack(span, errTest("declined"), stack, false)
+		RecordExceptionWithStack(span, errTest("no stack"), "", true)
+		RecordExceptionWithStack(span, nil, stack, false)
+	})
+
+	exceptions := h.sink.ofType("exception")
+	if len(exceptions) != 2 {
+		t.Fatalf("want two exceptions, got %d", len(exceptions))
+	}
+
+	if exceptions[0]["file"] != "/srv/app/billing/charge.go" || exceptions[0]["line"] != 42 || exceptions[0]["handled"] != false {
+		t.Fatalf("the given stack gives the location: %v", exceptions[0])
+	}
+
+	if exceptions[1]["file"] != "GET /api/tasks/:id" || exceptions[1]["handled"] != true {
+		t.Fatalf("without a stack the span name stands in: %v", exceptions[1])
+	}
+}
